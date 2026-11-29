@@ -8,8 +8,8 @@
 |---|---|
 | 卷材与测绘 | 录入卷材时长、长度、轨数和孔径。测量锚点可撤回，位置和轨道边界受卷材档案约束。每次测绘改动递增版本。 |
 | 时轴拟合 | Worker 拟合候选时轴，把原读数和加权保序后的坐标同时留档。复用同一测绘版本的申请。 |
-| 补孔排布 | 在锚点包围的范围内插值，不外推。考虑孔径及余隙，遮蔽触及局部撕损的孔位，同时拒绝同轨重叠。 |
-| 机台交接 | 主管确认略去的孔数。当前测绘版本、可打孔位和授权须同时满足才能放行，交接后卷材封存。 |
+| 补孔排布 | 在锚点包围的范围内插值，不外推。原拟合与逐个去掉普通锚点后的合格复拟合共同圈出孔位范围；没有合格复拟合、范围可能碰裂口或越纸边、同轨净距不足的孔位一律缓打，确定触及局部撕损的孔位遮蔽。 |
+| 机台交接 | 主管确认遮蔽的孔数。签发时测绘已更正的按当前版本重算，范围、拟打坐标或缓打原因变了须重新确认；签发重试不重复交接。补孔台只下载已签发单中确认安全的孔位，交接后卷材封存。 |
 
 ## 快速启动
 
@@ -47,12 +47,14 @@ curl -fsS "$ORIGIN/rolls" -H "Authorization: Bearer $TOKEN"
 3. 09:35 发起拟合。末尾缺少销钉锚点，拟合记录进入 `needs_survey`。
 4. 09:50 复测尾段销钉得到 5500 ms、455 mm，补记后重新拟合。原先倒序的 169 mm 和 165 mm 都校正至 167 mm。
 5. 10:10 以补孔谱 `cue-17-F2.csv` 的 2600 ms 第 1 轨、3000 ms 第 4 和 9 轨拟定草单。位于 246 mm 的第 4 轨触及裂缝，转为遮蔽。
-6. 10:30 若现场新发现尾段裂口，登记 405–415 mm、第 10–12 轨。前一草单不能签发，按新测绘版本重拟合后新建草单。
-7. 11:20 主管确认省略 1 孔并签发。补孔台下载两行坐标，卷材状态变成 `released`。
+6. 10:30 若现场新发现尾段裂口，登记 405–415 mm、第 10–12 轨。前一草单签发时按新测绘版本重算；裂口不涉及本单孔位，范围与坐标未变，无需重新确认。
+7. 11:20 主管确认遮蔽 1 孔并签发。补孔台下载两行坐标，卷材状态变成 `released`。
 
 ## 算法和接口
 
 保序回归在节拍递增约束下最小化 `Σ wᵢ(yᵢ − ŷᵢ)²`。输入是排序后的实际扫描位置，物理销钉权重为 3，普通扫描权重为 1。输出是各锚点的拟合坐标、加权均方根误差以及最大节拍缺口。少于五个锚点、拟合范围两端缺销钉、拟合走纸距离不足 20 mm、最大缺口超过谱长的三分之一或加权误差高于 6 mm 时要求重测。两锚点之间做线性插值。相同测绘版本与依赖版本给出确定结果。
+
+扫描点一偏，补孔就可能打在裂口上。草单因此为每个孔位留档原拟合坐标和孔位范围：范围由逐个去掉普通锚点后的合格复拟合（质量门槛与原拟合相同）与原拟合共同圈出。没有合格复拟合、范围计入孔径余隙后可能碰裂口或越纸边的孔位标记 `deferred` 缓打并记录原因；同轨拟打孔按每次拟合分别查净距（孔径加 0.25 mm 余隙），哪次不够就缓打两孔。确定触及撕损的孔位仍为 `masked` 遮蔽。签发与测绘更正同时提交、更正先成时，按新测绘版本重算草单：范围、拟打坐标或缓打原因有变化的，主管须重新确认；没变化的直接放行。签发重试返回原单不重复交接，清单只含已签发单中 `punch` 状态的坐标。
 
 | 操作 | 请求 |
 |---|---|
@@ -63,7 +65,7 @@ curl -fsS "$ORIGIN/rolls" -H "Authorization: Bearer $TOKEN"
 | 建草单并核对遮蔽 | `POST /punch-orders`、`GET /punch-orders/{id}` |
 | 签发和接单 | `POST /punch-orders/{id}/sign`、`GET /punch-orders/{id}/manifest.csv` |
 
-角色枚举见 `core/access.py`、`core/auth_routes.py`、`migrations/001_core.sql`、`scripts/seed_demo.py` 和各路由授权。锚点来源见 `domain/survey_schema.py`、`domain/isotonic_warp.py` 与 `migrations/020_roll_survey.sql`。卷材、拟合与签发状态各自见 `migrations/010_roll_archive.sql`、`030_time_warp.sql` 与 `040_punch_handoff.sql`，以及 `domain/roll_archive.py`、`domain/calibration.py`、`domain/warp_store.py` 与 `domain/orders.py`。
+角色枚举见 `core/access.py`、`core/auth_routes.py`、`migrations/001_core.sql`、`scripts/seed_demo.py` 和各路由授权。锚点来源见 `domain/survey_schema.py`、`domain/isotonic_warp.py` 与 `migrations/020_roll_survey.sql`。卷材、拟合与签发状态各自见 `migrations/010_roll_archive.sql`、`030_time_warp.sql`、`040_punch_handoff.sql` 与 `050_punch_deferral.sql`，以及 `domain/roll_archive.py`、`domain/calibration.py`、`domain/warp_store.py`、`domain/refit.py`、`domain/punch_layout.py` 与 `domain/orders.py`。
 
 ## 后端结构
 
@@ -77,6 +79,7 @@ curl -fsS "$ORIGIN/rolls" -H "Authorization: Bearer $TOKEN"
 | `backend/migrations/` | 领域约束、关联和版本表 |
 | `backend/domain/` | 测绘、拟合、排布和签发 |
 | `backend/core/` | JWT、审计、请求上下文和任务领取 |
+| `backend/tests/` | 排布范围、缓打与签发重算的单元测试 |
 | `backend/scripts/seed_demo.py` | 幂等加载演示卷材及三个账号 |
 
 本地改动可用 `docker compose up -d --build --wait` 重建 API 和 worker。端口、数据库口令和 JWT 配置以 `.env.example` 为准，`SEED_DEMO` 控制启动时加载样本。将本机演示以外的部署口令换为独立值。如需完整删除演示数据，运行 `docker compose down -v --remove-orphans`。代码按 MIT License 提供。

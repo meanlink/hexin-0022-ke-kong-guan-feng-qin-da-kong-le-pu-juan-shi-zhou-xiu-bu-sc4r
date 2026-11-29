@@ -3,7 +3,7 @@ from io import StringIO
 
 from core.errors import DomainError
 
-from domain import orders, roll_archive
+from domain import orders, punch_layout, roll_archive
 
 
 def export(conn, order_id):
@@ -15,7 +15,7 @@ def export(conn, order_id):
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["roll", "order", "beat_ms", "track", "center_mm", "hole_mm"])
     for row in order["positions"]:
-        if row["mask_id"] is None:
+        if row["status"] == punch_layout.PUNCH:
             writer.writerow([
                 roll["accession"], order["reference"], row["beat_ms"], row["track"],
                 f"{row['center_mm']:.3f}", f"{roll['hole_mm']:.3f}",

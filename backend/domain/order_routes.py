@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from core.access import allow
 from core.db import transaction
@@ -23,7 +25,8 @@ def read(order_id: int, _user=Depends(allow())):
 @router.post("/{order_id}/sign")
 def sign(order_id: int, payload: SignoffInput, user=Depends(allow("admin"))):
     with transaction() as conn:
-        return orders.signoff(conn, order_id, user["id"], payload.acknowledged_masks)
+        body, status = orders.signoff(conn, order_id, user["id"], payload.acknowledged_masks)
+    return JSONResponse(content=jsonable_encoder(body), status_code=status)
 
 
 @router.get("/{order_id}/manifest.csv")
